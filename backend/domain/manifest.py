@@ -10,7 +10,10 @@ banquet_tables = Table(
     Column('course',String(40),nullable=False),
     Column('runner',String(48),nullable=False),
     Column('state',String(16),nullable=False,default='arranged'),
+    # 对账账版本：新缺件箱签入、回单改数、归责都会 +1，并撤下基于旧账的建议。
+    Column('ledger_version',Integer,nullable=False,default=0),
     CheckConstraint('seats BETWEEN 2 AND 24'),
+    CheckConstraint('ledger_version >= 0'),
     CheckConstraint("state IN ('arranged','cleared')"),
 )
 

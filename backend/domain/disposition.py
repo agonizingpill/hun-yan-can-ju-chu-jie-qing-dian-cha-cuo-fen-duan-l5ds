@@ -1,6 +1,7 @@
 from fastapi import HTTPException
 from core.audit import record
 from core.db import transaction
+from domain import reconciliation
 from domain.evidence_tables import counts,issues
 from domain.labels import CaseState,IssueState,Segment,TableState
 from domain.manifest import banquet_tables,cases,placements
@@ -10,6 +11,9 @@ from domain.readback import all_rows,one
 def attribute(code,form,user):
     with transaction() as conn:
         original=one(conn,issues,code)
+        placement=one(conn,placements,original['placement_code'])
+        # 先宴台行后箱/差错行，统一锁序；归责不等待对账建议，两者在宴台行上串行。
+        one(conn,banquet_tables,placement['table_code'],lock=True)
         one(conn,cases,original['case_code'],lock=True)
         issue=one(conn,issues,code,lock=True)
         if issue['state']!=IssueState.OPEN:
@@ -20,16 +24,20 @@ def attribute(code,form,user):
             raise HTTPException(409,'已确认缺件须指定一个实际交接段')
         conn.execute(issues.update().where(issues.c.code==code).values(state=IssueState.ASSIGNED,
                      responsible_segment=form.segment,responsible_name=form.person))
+        # 归责即账变：先扣的已归责件数变了，推版本并撤下旧建议。
+        version=reconciliation.bump_ledger(conn,placement['table_code'])
         record(conn,user,f'assign:{code}:{form.segment}')
+        record(conn,user,f'ledger-bump:{placement["table_code"]}:v{version}:assign:{code}')
         return one(conn,issues,code)
 
 
 def resolve(code,form,user):
     with transaction() as conn:
         original=one(conn,issues,code)
+        placement=one(conn,placements,original['placement_code'])
+        one(conn,banquet_tables,placement['table_code'],lock=True)
         item=one(conn,cases,original['case_code'],lock=True)
         issue=one(conn,issues,code,lock=True)
-        placement=one(conn,placements,issue['placement_code'])
         if issue['state']==IssueState.RESOLVED:
             raise HTTPException(409,'差错已经结案')
         if form.correctly_labeled_table!=placement['table_code'] or form.witnessed_tag!=item['lid_tag']:

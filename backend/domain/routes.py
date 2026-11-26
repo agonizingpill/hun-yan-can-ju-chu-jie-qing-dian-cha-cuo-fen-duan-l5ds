@@ -1,13 +1,14 @@
 from fastapi import APIRouter,Depends
 from core.auth import actor,allow
 from core.roles import REVIEW,WRITE
-from domain import counting,disposition,placement,readback
-from domain.forms import CountFrame,Custody,Inspection,Place,Signature
+from domain import counting,disposition,placement,readback,reconciliation
+from domain.forms import CountFrame,Custody,Inspection,Place,Receipt,Signature
 
 room=APIRouter(prefix='/room')
 frame=APIRouter(prefix='/counts')
 claims=APIRouter(prefix='/custody')
-routers=(room,frame,claims)
+settle=APIRouter(prefix='/reconcile')
+routers=(room,frame,claims,settle)
 
 
 @room.get('')
@@ -59,3 +60,22 @@ def assign(code:str,form:Custody,user=Depends(actor)):
 def resolve(code:str,form:Inspection,user=Depends(actor)):
     allow(user,REVIEW)
     return disposition.resolve(code,form,user)
+
+
+@settle.get('/{table_code}')
+def view(table_code:str,user=Depends(actor)):
+    return reconciliation.reconciliation_view(table_code)
+
+
+@settle.post('/receipts',status_code=201)
+def receipts(form:Receipt,user=Depends(actor)):
+    # 回单来晚或改数都照收：同宴台同段覆盖，并立即按新账撤旧建议。
+    allow(user,WRITE)
+    return reconciliation.record_receipt(form,user)
+
+
+@settle.post('/{table_code}/suggest')
+def suggest(table_code:str,user=Depends(actor)):
+    # 撤席页给复核员看各箱建议；凑不平或回单未齐则整台不出建议。
+    allow(user,REVIEW)
+    return reconciliation.suggest(table_code,user)

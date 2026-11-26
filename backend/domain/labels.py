@@ -20,7 +20,21 @@ class Segment(StrEnum):
     BALANCED = 'balanced'
 
 
+# 三段交接（对账只在这三段之间分配，balanced 表示无缺件，不参与）。
+SEGMENT_VALUES = (Segment.OUTBOUND, Segment.TABLE, Segment.COLLECTION)
+
+
 class IssueState(StrEnum):
     OPEN = 'open'
     ASSIGNED = 'assigned'
     RESOLVED = 'resolved'
+
+
+class ReconciliationStatus(StrEnum):
+    AVAILABLE = 'available'
+    WITHDRAWN = 'withdrawn'
+
+
+class LineSource(StrEnum):
+    ASSIGNED = 'assigned'
+    MODEL = 'model'

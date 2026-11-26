@@ -1,5 +1,5 @@
 from typing import Annotated
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from domain.labels import Segment
 
 Code = Annotated[str,StringConstraints(strip_whitespace=True,pattern=r'^[A-Z0-9][A-Z0-9-]{2,21}$')]
@@ -37,6 +37,18 @@ class Signature(Input):
 class Custody(Input):
     segment: Segment
     person: Annotated[str,StringConstraints(strip_whitespace=True,min_length=2,max_length=48)]
+
+
+class Receipt(Input):
+    table_code: Code
+    segment: Segment
+    missing_total: Count
+
+    @model_validator(mode='after')
+    def reject_balanced(self):
+        if self.segment == Segment.BALANCED:
+            raise ValueError('回单只记录后场装箱、宴台清点、撤席回收三段')
+        return self
 
 
 class Inspection(Input):

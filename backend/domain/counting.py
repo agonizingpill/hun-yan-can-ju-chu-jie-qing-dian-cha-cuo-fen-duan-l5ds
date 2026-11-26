@@ -2,11 +2,12 @@ from fastapi import HTTPException
 from core.audit import record
 from core.db import transaction
 from core.queueing import result,submit
+from domain import reconciliation
 from domain.evidence_tables import counts,issues
 from domain.labels import CaseState,IssueState
 from domain.learning import FEATURES
-from domain.manifest import cases,placements
-from domain.readback import all_rows,one
+from domain.manifest import banquet_tables,cases,placements
+from domain.readback import one
 
 
 def check(item,form,placement):
@@ -37,6 +38,8 @@ def certify(form,user):
     label=job['result']
     with transaction() as conn:
         placement=one(conn,placements,raw['placement_code'])
+        # 先宴台行后箱行加锁，与归责、回单签入保持同一锁序，避免并发死锁。
+        one(conn,banquet_tables,placement['table_code'],lock=True)
         item=one(conn,cases,placement['case_code'],lock=True)
         check(item,raw,placement)
         missing=item['capacity']-raw['return_count']
@@ -47,6 +50,9 @@ def certify(form,user):
             conn.execute(issues.insert().values(code=code,case_code=item['code'],placement_code=placement['code'],
                          frame_code=form.code,category='count_loss',state=IssueState.OPEN))
             state=CaseState.LOCKED
+            # 新缺件箱签入即账变：推版本并撤下该台旧建议。
+            version=reconciliation.bump_ledger(conn,placement['table_code'])
+            record(conn,user,f'ledger-bump:{placement["table_code"]}:v{version}:new-loss:{code}')
         else:
             state=CaseState.CLOSED
         conn.execute(cases.update().where(cases.c.code==item['code']).values(state=state))
